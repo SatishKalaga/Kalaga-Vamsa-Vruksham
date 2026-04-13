@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Professional Family Tree</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+
+<style>
+body {
+  font-family: Arial;
+  background: #f0f2f5;
+  margin: 0;
+}
+
+svg {
+  width: 100%;
+  height: 700px;
+}
+
+/* Links */
+.link {
+  fill: none;
+  stroke: #d0d0d0;
+  stroke-width: 2px;
+}
+
+/* Node card */
+.node rect {
+  fill: white;
+  stroke: #ddd;
+  rx: 12;
+  filter: drop-shadow(0px 4px 10px rgba(0,0,0,0.12));
+  cursor: pointer;
+}
+
+/* Text */
+.node text {
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* Modal Overlay */
+#modalOverlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0,0,0,0.5);
+  display: none;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Modal */
+#modal {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  width: 300px;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+}
+
+#modal img {
+  border-radius: 50%;
+  margin-bottom: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<h2 style="padding-left:10px;">Family Tree</h2>
+<svg></svg>
+
+<!-- Modal -->
+<div id="modalOverlay" onclick="closeModal()">
+  <div id="modal" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+
+// ---------------- DATA ----------------
+const data = {
+  name: "Grandfather",
+  role: "Head",
+  img: "https://i.pravatar.cc/100?img=1",
+  children: [
+    {
+      name: "Son 1",
+      role: "Son",
+      img: "https://i.pravatar.cc/100?img=2",
+      children: [
+        { name: "Child 1", role:"Grandchild", img:"https://i.pravatar.cc/100?img=4" },
+        { name: "Child 2", role:"Grandchild", img:"https://i.pravatar.cc/100?img=5" }
+      ]
+    },
+    {
+      name: "Daughter 1",
+      role: "Daughter",
+      img: "https://i.pravatar.cc/100?img=3",
+      children: [
+        { name: "Child 3", role:"Grandchild", img:"https://i.pravatar.cc/100?img=6" }
+      ]
+    }
+  ]
+};
+
+// ---------------- SETUP ----------------
+const svg = d3.select("svg");
+const g = svg.append("g");
+
+// Zoom & Pan
+svg.call(d3.zoom().on("zoom", e => g.attr("transform", e.transform)));
+
+let root = d3.hierarchy(data);
+const tree = d3.tree().nodeSize([160, 140]);
+
+// Collapse initially
+function collapse(d) {
+  if (d.children) {
+    d._children = d.children;
+    d._children.forEach(collapse);
+    d.children = null;
+  }
+}
+if (root.children) root.children.forEach(collapse);
+
+// ---------------- UPDATE FUNCTION ----------------
+function update() {
+
+  tree(root);
+
+  const nodes = root.descendants();
+  const links = root.links();
+
+  // LINK GENERATOR (offset so lines don't cut cards)
+  const linkGen = d3.linkVertical()
+    .x(d => d.x)
+    .y(d => d.y + 50);
+
+  // ---- LINKS ----
+  const link = g.selectAll(".link")
+    .data(links, d => d.target.data.name);
+
+  link.enter()
+    .append("path")
+    .attr("class", "link")
+    .merge(link)
+    .attr("d", d => linkGen({
+      source: d.source,
+      target: d.target
+    }));
+
+  link.exit().remove();
+
+  // ---- NODES ----
+  const node = g.selectAll(".node")
+    .data(nodes, d => d.data.name);
+
+  const nodeEnter = node.enter()
+    .append("g")
+    .attr("class", "node")
+    .call(d3.drag().on("drag", dragged))
+    .on("dblclick", (event,d) => showModal(d)) // double click for modal
+    .on("click", (event,d) => {
+      toggle(d);
+      update();
+    });
+
+  // Card
+  nodeEnter.append("rect")
+    .attr("x", -60)
+    .attr("y", -40)
+    .attr("width", 120)
+    .attr("height", 100);
+
+  // Image
+  nodeEnter.append("image")
+    .attr("xlink:href", d => d.data.img)
+    .attr("x", -25)
+    .attr("y", -35)
+    .attr("width", 50)
+    .attr("height", 50)
+    .attr("clip-path", "circle(25px)");
+
+  // Name
+  nodeEnter.append("text")
+    .attr("dy", 30)
+    .text(d => d.data.name)
+    .style("font-weight", "bold");
+
+  // Role
+  nodeEnter.append("text")
+    .attr("dy", 45)
+    .text(d => d.data.role)
+    .style("font-size", "10px")
+    .style("fill", "#777");
+
+  node.merge(nodeEnter)
+    .attr("transform", d => `translate(${d.x},${d.y})`);
+
+  node.exit().remove();
+}
+
+// ---------------- DRAG ----------------
+function dragged(event, d) {
+  d.x = event.x;
+  d.y = event.y;
+
+  d3.select(this)
+    .attr("transform", `translate(${d.x},${d.y})`);
+
+  update(); // keep links connected
+}
+
+// ---------------- TOGGLE ----------------
+function toggle(d) {
+  if (d.children) {
+    d._children = d.children;
+    d.children = null;
+  } else {
+    d.children = d._children;
+    d._children = null;
+  }
+}
+
+// ---------------- MODAL ----------------
+function showModal(d) {
+  const overlay = document.getElementById("modalOverlay");
+  const modal = document.getElementById("modal");
+
+  modal.innerHTML = `
+    <img src="${d.data.img}" width="90"/>
+    <h3>${d.data.name}</h3>
+    <p style="color:#777;">${d.data.role}</p>
+  `;
+
+  overlay.style.display = "flex";
+}
+
+function closeModal() {
+  document.getElementById("modalOverlay").style.display = "none";
+}
+
+// Initial render
+update();
+
+</script>
+
+</body>
+</html>
